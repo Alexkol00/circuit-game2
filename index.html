@@ -121,6 +121,8 @@ button{font-family:inherit;}
 .wireg.selected .wpath{stroke:#ef476f !important; stroke-width:6.5;}
 .curr{fill:none; stroke:#ffffff; stroke-width:6.5; stroke-linecap:round; stroke-dasharray:0.1 13;}
 .curr.fw{animation:dashfw .55s linear infinite;}
+.wireg.hot .wpath{stroke:#ff3d00 !important; animation:hotwire .5s ease-in-out infinite;}
+@keyframes hotwire{0%,100%{stroke-width:5;}50%{stroke-width:8;}}
 .curr.bw{animation:dashbw .55s linear infinite;}
 @keyframes dashfw{from{stroke-dashoffset:0;}to{stroke-dashoffset:-13.1;}}
 @keyframes dashbw{from{stroke-dashoffset:0;}to{stroke-dashoffset:13.1;}}
@@ -140,6 +142,10 @@ button{font-family:inherit;}
 .rays{animation:raypulse 1.1s ease-in-out infinite;}
 @keyframes raypulse{0%,100%{opacity:.45;}50%{opacity:1;}}
 #tempwire{pointer-events:none;}
+#ghost{position:fixed; left:0; top:0; width:92px; height:60px; transform:translate(-50%,-50%); pointer-events:none; z-index:90; opacity:.85; filter:drop-shadow(0 6px 10px rgba(0,40,70,.3));}
+#ghost svg{width:100%; height:100%;}
+.ammeter{position:absolute; left:12px; bottom:12px; background:#ffffffee; border-radius:14px; padding:7px 12px; font-size:13.5px; color:#2b3a42; box-shadow:var(--card-shadow); pointer-events:none; line-height:1.35;}
+.ammeter b{color:#118ab2;}
 
 /* ---------- модальные окна ---------- */
 #modal{position:fixed; inset:0; background:rgba(15,40,60,.5); display:flex; align-items:center; justify-content:center; z-index:50; padding:16px;}
@@ -209,6 +215,27 @@ button{font-family:inherit;}
 .tnav{align-items:center;}
 .tcount{font-size:14px;color:#51646e;min-width:56px;}
 .rotor2{animation:spin 2.6s linear infinite;transform-box:fill-box;transform-origin:center;}
+/* интерактивный закон Ома */
+.ohmbox{background:#f4fafd;border:2px dashed #bcd8e6;border-radius:16px;padding:10px 14px;margin:10px 0;}
+.ohmbox svg{width:100%;max-width:360px;display:block;margin:0 auto;}
+.ohmrow{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:14.5px;}
+.ohmrow span{min-width:150px;}
+.ohmrow input{flex:1;accent-color:#118ab2;}
+.ohmrow b{min-width:62px;text-align:right;color:#17546b;}
+.ohmres{text-align:center;font-size:17px;margin:6px 0 2px;}
+.ohmres b{color:#ef476f;font-size:20px;}
+.ohmmsg{text-align:center;font-size:14px;color:#41545e;min-height:20px;}
+/* проверь себя */
+.qitem{background:#f4fafd;border:2px solid #e3eef5;border-radius:14px;padding:10px 14px;margin:9px 0;}
+.qitem .q{font-weight:bold;color:#17546b;margin-bottom:6px;}
+.qopts{display:flex;flex-wrap:wrap;gap:6px;}
+.qopt{border:2px solid #cfe2ec;background:#fff;border-radius:999px;padding:6px 12px;font-family:inherit;font-size:14px;cursor:pointer;color:#2b3a42;}
+.qopt:hover{border-color:#118ab2;}
+.qopt.right{background:#2fb46f;border-color:#2fb46f;color:#fff;}
+.qopt.wrong{background:#ef476f;border-color:#ef476f;color:#fff;}
+.qopt:disabled{cursor:default;}
+.qexp{font-size:13.5px;color:#41545e;margin-top:6px;}
+.qscore{text-align:center;font-size:17px;font-weight:bold;color:#17546b;margin-top:8px;}
 
 @media (max-width:720px){
   #main{flex-direction:column;}
@@ -242,6 +269,7 @@ button{font-family:inherit;}
   <div id="topbar">
     <button class="btn blue round" id="btnMenu" title="В меню">🏠</button>
     <div id="lvlname"></div>
+    <button class="btn blue round" id="btnUndo" title="Отменить (Ctrl+Z)">↶</button>
     <button class="btn orange round" id="btnRestart" title="Начать уровень заново">♻️</button>
     <button class="btn green round" id="btnTheory2" title="Азбука электрика">📖</button>
     <button class="btn gray round" id="btnSound" title="Звук">🔊</button>
@@ -256,6 +284,7 @@ button{font-family:inherit;}
         <g id="tempwire"></g>
       </svg>
       <div id="emptyHint" class="hidden"></div>
+      <div id="ammeter" class="ammeter hidden"></div>
       <div id="wireTip">🔌 Тяни провод к другой <b>клемме</b> — кружочку на детали!</div>
       <div id="comptools" class="hidden">
         <button id="toolRot" title="Повернуть (R)">⟳</button>
@@ -324,10 +353,10 @@ const COMP={
     }},
   lamp:{name:'Лампочка',terms:[{x:-30,y:0},{x:30,y:0}],
     draw(c,st,sim){
-      const on=st&&st.on, dim=on&&sim&&sim.dim;
+      const on=st&&st.on, lv=on?Math.min(1,st.level==null?1:st.level):0, dim=on&&lv<0.75;
       let s='';
       if(on){
-        s+=E('circle',{r:dim?24:30,fill:'#ffd23f',opacity:dim?0.35:0.6,filter:'url(#blur5)'});
+        s+=E('circle',{r:(18+12*lv).toFixed(1),fill:'#ffd23f',opacity:(0.2+0.45*lv).toFixed(2),filter:'url(#blur5)'});
         if(!dim){
           let rays='';
           for(let i=0;i<8;i++){const a=i*Math.PI/4;
@@ -369,10 +398,11 @@ const COMP={
     draw(c,st){
       const on=st&&st.on;
       const rev=st&&st.reverse;
+      const spd=on?Math.max(0.35,Math.min(3,1/Math.max(0.2,st.level==null?1:st.level))):1;
       let s=E('line',{x1:-30,y1:0,x2:-19,y2:0,stroke:'#37474f','stroke-width':3});
       s+=E('line',{x1:19,y1:0,x2:30,y2:0,stroke:'#37474f','stroke-width':3});
       s+=E('circle',{r:19,fill:'#eceff1',stroke:'#37474f','stroke-width':3});
-      s+=E('circle',{r:13,fill:'none',stroke:'#90a4ae','stroke-width':3.5,'stroke-dasharray':'5.5 5.5',class:on?(rev?'rotor rev':'rotor'):''});
+      s+=E('circle',{r:13,fill:'none',stroke:'#90a4ae','stroke-width':3.5,'stroke-dasharray':'5.5 5.5',class:on?(rev?'rotor rev':'rotor'):'',style:on?'animation-duration:'+spd.toFixed(2)+'s':''});
       s+=E('text',{y:5.5,'font-size':13,'font-weight':'bold',fill:'#37474f','text-anchor':'middle','font-family':'Arial'},'M');
       return s;
     }},
@@ -400,7 +430,8 @@ const COMP={
       let s=E('line',{x1:-30,y1:0,x2:-12,y2:0,stroke:'#37474f','stroke-width':3});
       s+=E('line',{x1:12,y1:0,x2:30,y2:0,stroke:'#37474f','stroke-width':3});
       if(on){
-        s+=E('circle',{r:24,fill:'#ff1744',opacity:0.45,filter:'url(#blur5)'});
+        const lv=Math.min(1,st.level==null?1:st.level);
+        s+=E('circle',{r:(16+8*lv).toFixed(1),fill:'#ff1744',opacity:(0.2+0.3*lv).toFixed(2),filter:'url(#blur5)'});
         let rays='';
         for(let i=0;i<6;i++){const a=-Math.PI/2+(i-2.5)*0.5;
           rays+=E('line',{x1:Math.cos(a)*22,y1:Math.sin(a)*22,x2:Math.cos(a)*30,y2:Math.sin(a)*30,stroke:'#ff5252','stroke-width':3,'stroke-linecap':'round'});}
@@ -423,7 +454,7 @@ const WIRE_COLORS=['#ef476f','#06d6a0','#118ab2','#ffad33','#9b5de5','#5c946e'];
 /* ================= уровни ================= */
 const LEVELS=[
  {n:1,title:'Зажги лампочку',goal:'Собери цепь, чтобы лампочка светилась.',
-  fact:'Электрический ток — это крошечные заряженные частички. По проводу они ползут медленно, а вот «сигнал» бежит почти со скоростью света!',
+  fact:'Сами электроны в проводе ползут очень медленно — меньше миллиметра в секунду! Но стоит замкнуть цепь, и они начинают двигаться сразу по всему проводу, поэтому лампа загорается мгновенно.',
   story:'Привет! Я профессор Вольт. Электрический ток любит бегать по кругу — по замкнутой цепи! Возьми батарейку и лампочку и соедини их проводами так, чтобы ток побежал от «+» к «−» — и лампочка загорится! P.S. В меню есть «📖 Азбука электрика» — там всё объяснено с анимациями!',
   hint:'Нужно два провода: от «+» батарейки к любой клемме лампочки, и от другой клеммы лампочки обратно к «−» батарейки.',
   palette:['battery','lamp'],
@@ -437,15 +468,15 @@ const LEVELS=[
         wires:[['d0',1,'d1',0],['d1',1,'d2',0],['d2',1,'d0',0]]}},
  {n:3,title:'Две лампочки подряд',goal:'Соедини две лампочки последовательно, чтобы обе светились.',
   fact:'Старые новогодние гирлянды были последовательными: перегорала одна лампочка — гасла ВСЯ гирлянда! А ты знаешь почему?',
-  story:'Если детали идут одна за другой, как вагончики, — это последовательное соединение. Ток пробегает через все по очереди. Соедини батарейку и две лампочки в одну цепочку!',
+  story:'Если детали идут одна за другой, как вагончики, — это последовательное соединение. Ток пробегает через все по очереди. Соедини батарейку и две лампочки в одну цепочку! Заметь: лампочки будут светить тусклее — напряжение батарейки делится между ними.',
   hint:'Цепочка: «+» → лампочка → лампочка → «−». Если одну лампочку убрать, погаснут обе — проверь себя!',
   palette:['battery','lamp'],
   demo:{vb:'0 0 340 160',components:[{type:'battery',x:50,y:105},{type:'lamp',x:160,y:105},{type:'lamp',x:270,y:105}],
         wires:[['d0',1,'d1',0],['d1',1,'d2',0],['d2',1,'d0',0]]}},
  {n:4,title:'Две лампочки параллельно',goal:'Подключи две лампочки параллельно: если одну убрать, вторая продолжает светить.',
   fact:'В твоей квартире все лампы и розетки подключены параллельно — поэтому можно выключить одну лампу, и остальные продолжат работать.',
-  story:'А теперь хитрый трюк — параллельное соединение! Сделай для тока две дорожки-веточки между одними и теми же точками. Ток разделится, и каждая лампочка будет светить сама по себе — как лампы в доме!',
-  hint:'Соедини плюсы обеих лампочек с плюсом батареи, а минусы — с минусом. Одна лампочка погаснет — вторая продолжит светить!',
+  story:'А теперь хитрый трюк — параллельное соединение! Сделай для тока две дорожки-веточки между одними и теми же точками. Ток разделится, и каждая лампочка получит полное напряжение батарейки и засветит ярко — как лампы в доме!',
+  hint:'Соедини одну клемму каждой лампочки с «+» батарейки, а другую — с «−». Получатся две отдельные веточки: одна лампочка погаснет — вторая продолжит светить!',
   palette:['battery','lamp'],
   demo:{vb:'0 0 340 200',components:[{type:'battery',x:60,y:100},{type:'lamp',x:245,y:40},{type:'lamp',x:245,y:160}],
         wires:[['d0',1,'d1',0],['d0',1,'d2',0],['d1',1,'d0',0],['d2',1,'d0',0]]}},
@@ -465,12 +496,12 @@ const LEVELS=[
  {n:7,title:'Светодиод и полярность',goal:'Заставь светодиод светиться (ток должен входить через «+»).',
   fact:'Светодиоды окружают нас повсюду: индикаторы роутера, экраны, светофоры и фонарики в смартфоне — это всё они!',
   story:'Светодиод — LED — очень полезная деталь, но привередливая: ток должен входить в него через ножку «+», а выходить через «−». Подключи наоборот — и он не засветится!',
-  hint:'Светодиод светится, когда ток идёт от «+» батарейки к плюсовой клемме светодиода. Если не светится — поменяй провода местами или переверни его!',
+  hint:'Светодиод светится, когда ножка «+» светодиода соединена (через цепь) с «+» батарейки, а ножка «−» — с «−». Если не светится — поменяй провода местами или поверни его кнопкой ⟳ два раза!',
   palette:['battery','led'],
   demo:{vb:'0 0 340 160',components:[{type:'battery',x:70,y:105},{type:'led',x:250,y:105}],wires:[['d0',1,'d1',0],['d1',1,'d0',0]]}},
  {n:8,title:'Резистор — дозор тока',goal:'Поставь резистор в цепь с лампочкой: лампочка светится, но тусклее.',
   fact:'Резисторы — самые распространённые детали на свете: в любом телефоне их сотни, и каждый стоит на «посту», охраняя цепь от лишнего напряжения!',
-  story:'Резистор — как узкий мостик или труба: он ограничивает ток, и лампочка светит слабее. Подключи резистор в цепочку с лампочкой прямо на пути тока!',
+  story:'Резистор — как узкая труба: он ограничивает ток, и лампочка светит слабее. Подключи резистор в цепочку с лампочкой прямо на пути тока! Следи за амперметром внизу поля: ток станет меньше.',
   hint:'Резистор должен стоять В цепочке: «+» → резистор → лампочка → «−». Лампочка будет светиться мягче — так и задумано!',
   palette:['battery','lamp','resistor'],
   demo:{vb:'0 0 340 160',components:[{type:'battery',x:50,y:105},{type:'resistor',x:160,y:105},{type:'lamp',x:275,y:105}],
@@ -488,70 +519,130 @@ let progress={unlocked:1,stars:{}};
 try{const p=JSON.parse(localStorage.getItem('ye_progress')||'null'); if(p&&p.unlocked)progress=p;}catch(e){}
 function saveProgress(){try{localStorage.setItem('ye_progress',JSON.stringify(progress));}catch(e){}}
 
-/* ================= симуляция ================= */
+/* ================= симуляция =================
+   Настоящий расчёт цепи методом узловых потенциалов (закон Ома + правила Кирхгофа).
+   Батарейка 4,5 В с внутренним сопротивлением 0,5 Ом; провода и замкнутые
+   выключатели — без сопротивления; светодиод — падение 2 В и только в одну сторону. */
+const PHYS={V:4.5,r:0.5,R:{lamp:10,motor:8,bell:12,resistor:20},led:{vf:2,R:15}};
+function nominalAmp(type){
+  if(type==='led')return (PHYS.V-PHYS.led.vf)/(PHYS.led.R+PHYS.r);
+  return PHYS.V/((PHYS.R[type]||10)+PHYS.r);
+}
+function solveLinear(A,b){
+  const n=b.length;
+  for(let i=0;i<n;i++){
+    let p=i;for(let k=i+1;k<n;k++)if(Math.abs(A[k][i])>Math.abs(A[p][i]))p=k;
+    [A[i],A[p]]=[A[p],A[i]];[b[i],b[p]]=[b[p],b[i]];
+    const d=A[i][i];if(Math.abs(d)<1e-15)continue;
+    for(let k=i+1;k<n;k++){const f=A[k][i]/d;if(!f)continue;for(let j=i;j<n;j++)A[k][j]-=f*A[i][j];b[k]-=f*b[i];}
+  }
+  const x=new Array(n).fill(0);
+  for(let i=n-1;i>=0;i--){let t=b[i];for(let j=i+1;j<n;j++)t-=A[i][j]*x[j];x[i]=Math.abs(A[i][i])<1e-15?0:t/A[i][i];}
+  return x;
+}
 function simulate(components,wires,opts){
   opts=opts||{};
-  const res={on:{},wireDir:{},closed:false,short:false,dim:false};
-  const bat=components.find(c=>c.type==='battery');
+  const res={on:{},wireDir:{},wireAmp:{},hotWires:{},closed:false,short:false,amp:{},batteryAmp:0};
+  const ignored=id=>!!(opts.ignore&&opts.ignore.has(id));
+  components.forEach(c=>res.on[c.id]={on:false,level:0});
+  const cs=components.filter(c=>!ignored(c.id));
+  const ids=new Set(cs.map(c=>c.id));
+  const ws=wires.filter(w=>ids.has(w.a.c)&&ids.has(w.b.c));
+  const bat=cs.find(c=>c.type==='battery');
   if(!bat)return res;
-  const ignored=id=>opts.ignore&&opts.ignore.has(id);
-  const isConducting=c=>{
-    if(c.type==='battery')return false;
-    if(c.type==='switch')return opts.switchState?opts.switchState==='closed':!!c.props.closed;
-    if(c.type==='button')return opts.buttonState?opts.buttonState==='pressed':!!c.props.pressed;
-    if(c.type==='led')return !(opts.offLeds&&opts.offLeds.has(c.id));
-    return true;
+  const isClosed=c=>{
+    if(c.type==='switch')return opts.switchState?opts.switchState==='closed':!!(c.props&&c.props.closed);
+    if(c.type==='button')return opts.buttonState?opts.buttonState==='pressed':!!(c.props&&c.props.pressed);
+    return false;
   };
-  const plus=bat.id+':1', minus=bat.id+':0';
-
-  /* короткое замыкание */
-  const uf=new Map(); components.forEach(c=>COMP[c.type].terms.forEach((t,i)=>uf.set(c.id+':'+i,c.id+':'+i)));
+  const K=(c,t)=>c+':'+t;
+  /* узлы: всё, что соединено проводами и замкнутыми ключами */
+  const uf=new Map();cs.forEach(c=>{uf.set(K(c.id,0),K(c.id,0));uf.set(K(c.id,1),K(c.id,1));});
   const find=n=>{while(uf.get(n)!==n){uf.set(n,uf.get(uf.get(n)));n=uf.get(n);}return n;};
   const uni=(a,b)=>{a=find(a);b=find(b);if(a!==b)uf.set(a,b);};
-  wires.forEach(w=>{if(!ignored(w.a.c)&&!ignored(w.b.c))uni(w.a.c+':'+w.a.t,w.b.c+':'+w.b.t);});
-  components.forEach(c=>{if((c.type==='switch'||c.type==='button')&&isConducting(c))uni(c.id+':0',c.id+':1');});
-  if(find(plus)===find(minus)){res.short=true;components.forEach(c=>res.on[c.id]={on:false});return res;}
-
-  /* достижимость с учётом обратных светодиодов */
-  const offLeds=new Set(); let R=new Set(), dplus=new Map();
-  for(let iter=0;iter<4;iter++){
-    opts.offLeds=offLeds;
-    const adj=new Map(); components.forEach(c=>COMP[c.type].terms.forEach((t,i)=>adj.set(c.id+':'+i,[])));
-    const addE=(a,b)=>{adj.get(a).push(b);adj.get(b).push(a);};
-    wires.forEach(w=>{if(!ignored(w.a.c)&&!ignored(w.b.c))addE(w.a.c+':'+w.a.t,w.b.c+':'+w.b.t);});
-    components.forEach(c=>{if(!ignored(c.id)&&isConducting(c))addE(c.id+':0',c.id+':1');});
-    R=new Set([plus]); dplus=new Map([[plus,0]]);
-    const q=[plus];
-    while(q.length){const n=q.shift();for(const m of (adj.get(n)||[]))if(!R.has(m)){R.add(m);dplus.set(m,dplus.get(n)+1);q.push(m);}}
-    if(!R.has(minus))break;
+  ws.forEach(w=>uni(K(w.a.c,w.a.t),K(w.b.c,w.b.t)));
+  const keys=cs.filter(isClosed);
+  keys.forEach(c=>uni(K(c.id,0),K(c.id,1)));
+  const P=K(bat.id,1),M=K(bat.id,0);
+  if(find(P)===find(M)){
+    res.short=true;res.on[bat.id]={on:true,level:1,hot:true};
+    const n=find(P);ws.forEach(w=>{if(find(K(w.a.c,w.a.t))===n)res.hotWires[w.id]=true;});
+    return res;
+  }
+  const idx=new Map();let N=0;
+  const node=k=>{const r=find(k);if(!idx.has(r))idx.set(r,N++);return idx.get(r);};
+  cs.forEach(c=>{node(K(c.id,0));node(K(c.id,1));});
+  const gnd=node(M),pn=node(P);
+  const loads=cs.filter(c=>c.type==='led'||PHYS.R[c.type]!==undefined);
+  const ledOn=new Map();loads.forEach(c=>{if(c.type==='led')ledOn.set(c.id,true);});
+  let V=new Array(N).fill(0);
+  for(let it=0;it<8;it++){
+    const G=Array.from({length:N},()=>new Array(N).fill(0)),I=new Array(N).fill(0);
+    const addG=(a,b,g)=>{G[a][a]+=g;G[b][b]+=g;G[a][b]-=g;G[b][a]-=g;};
+    for(let i=0;i<N;i++)G[i][i]+=1e-9;
+    addG(pn,gnd,1/PHYS.r);I[pn]+=PHYS.V/PHYS.r;I[gnd]-=PHYS.V/PHYS.r;
+    loads.forEach(c=>{
+      const a=node(K(c.id,0)),b=node(K(c.id,1));if(a===b)return;
+      if(c.type==='led'){
+        if(!ledOn.get(c.id))return;
+        const g=1/PHYS.led.R;addG(a,b,g);I[a]+=g*PHYS.led.vf;I[b]-=g*PHYS.led.vf;
+      }else addG(a,b,1/PHYS.R[c.type]);
+    });
+    G[gnd]=new Array(N).fill(0);G[gnd][gnd]=1;I[gnd]=0;
+    V=solveLinear(G,I);
     let changed=false;
-    components.forEach(c=>{
-      if(c.type!=='led'||offLeds.has(c.id)||ignored(c.id))return;
-      if(dplus.get(c.id+':1')<dplus.get(c.id+':0')){offLeds.add(c.id);changed=true;} // ток пытается войти в минус (1)
+    loads.forEach(c=>{
+      if(c.type!=='led')return;
+      const vd=V[node(K(c.id,0))]-V[node(K(c.id,1))],on=ledOn.get(c.id);
+      if(on&&vd<PHYS.led.vf-1e-6){ledOn.set(c.id,false);changed=true;}
+      else if(!on&&vd>PHYS.led.vf+0.01){ledOn.set(c.id,true);changed=true;}
     });
     if(!changed)break;
   }
-  delete opts.offLeds;
-  res.closed=R.has(minus);
-
-  components.forEach(c=>{
-    if(ignored(c.id)){res.on[c.id]={on:false};return;}
-    if(c.type==='battery'){res.on[c.id]={on:res.closed};return;}
-    if(offLeds.has(c.id)){res.on[c.id]={on:false,reverse:true};return;}
-    
-    const on = R.has(c.id+':0') && R.has(c.id+':1');
-    let reverse = false;
-    if (on) {
-      // 0 - лево (+), 1 - право (-). Если дистанция от плюса до 0 больше, чем до 1, ток идет от 1 к 0 (в обратную сторону).
-      reverse = dplus.get(c.id+':0') > dplus.get(c.id+':1');
+  /* токи через детали (положительный — от клеммы 0 к клемме 1) */
+  const inj=new Map();const addInj=(k,v)=>inj.set(k,(inj.get(k)||0)+v);
+  loads.forEach(c=>{
+    const a=node(K(c.id,0)),b=node(K(c.id,1));
+    let i=0;
+    if(a!==b){
+      if(c.type==='led')i=ledOn.get(c.id)?(V[a]-V[b]-PHYS.led.vf)/PHYS.led.R:0;
+      else i=(V[a]-V[b])/PHYS.R[c.type];
     }
-    res.on[c.id]={on, reverse};
+    if(Math.abs(i)<1e-6)i=0;
+    res.amp[c.id]=i;
+    addInj(K(c.id,0),-i);addInj(K(c.id,1),i);
+    const level=Math.abs(i)/nominalAmp(c.type);
+    const st={on:level>0.12,level:level,amp:Math.abs(i),reverse:false};
+    if(c.type==='motor')st.reverse=i<0;
+    if(c.type==='led'&&!st.on)st.reverse=(V[a]-V[b])<-0.3;
+    res.on[c.id]=st;
   });
-  wires.forEach(w=>{
-    const a=w.a.c+':'+w.a.t,b=w.b.c+':'+w.b.t;
-    if(R.has(a)&&R.has(b))res.wireDir[w.id]=dplus.get(a)<=dplus.get(b)?1:-1;
-  });
-  res.dim=components.some(c=>res.on[c.id]&&res.on[c.id].on&&c.type==='resistor');
+  const Ib=(PHYS.V-(V[pn]-V[gnd]))/PHYS.r;
+  res.batteryAmp=Ib>1e-4?Ib:0;
+  addInj(P,Ib);addInj(M,-Ib);
+  res.closed=Ib>0.02;
+  res.on[bat.id]={on:res.closed,level:1,amp:res.batteryAmp};
+    /* токи в проводах: внутри каждого узла распределяем по дереву соединений */
+  const adj=new Map();
+  const link=(a,b,wid)=>{if(!adj.has(a))adj.set(a,[]);if(!adj.has(b))adj.set(b,[]);adj.get(a).push({to:b,wid});adj.get(b).push({to:a,wid});};
+  ws.forEach(w=>link(K(w.a.c,w.a.t),K(w.b.c,w.b.t),w.id));
+  keys.forEach(c=>link(K(c.id,0),K(c.id,1),null));
+  const seen=new Set();
+  for(const start of adj.keys()){
+    if(seen.has(start))continue;
+    const order=[],par=new Map();seen.add(start);const q=[start];
+    while(q.length){const n=q.shift();order.push(n);for(const e of adj.get(n))if(!seen.has(e.to)){seen.add(e.to);par.set(e.to,{p:n,wid:e.wid});q.push(e.to);}}
+    const sub=new Map();order.forEach(n=>sub.set(n,inj.get(n)||0));
+    for(let i=order.length-1;i>0;i--){
+      const n=order[i],pr=par.get(n),f=sub.get(n);
+      sub.set(pr.p,sub.get(pr.p)+f);
+      if(pr.wid===null||Math.abs(f)<0.005)continue;
+      const w=ws.find(x=>x.id===pr.wid);
+      const aKey=K(w.a.c,w.a.t);
+      const dirAB=(n===aKey)?f:-f;      // ток течёт от n к родителю
+      res.wireDir[w.id]=dirAB>0?1:-1;res.wireAmp[w.id]=Math.abs(f);
+    }
+  }
   return res;
 }
 
@@ -561,8 +652,15 @@ function compById(id){return S.components.find(c=>c.id===id);}
 function termPos(c,i){const t=COMP[c.type].terms[i];const p=rotPt(t.x,t.y,c.rot||0);return{x:c.x+p.x,y:c.y+p.y};}
 function termDir(c,i){const t=COMP[c.type].terms[i];const d=rotPt(Math.sign(t.x),0,c.rot||0);return d.x||d.y?d:{x:1,y:0};}
 function wireD(p1,d1,p2,d2){
-  const k=clamp(dist(p1,p2)*0.35,18,36);
-  const c1={x:p1.x+d1.x*k,y:p1.y+d1.y*k},c2={x:p2.x+d2.x*k,y:p2.y+d2.y*k};
+  const L=dist(p1,p2),k=clamp(L*0.35,18,36);
+  let c1={x:p1.x+d1.x*k,y:p1.y+d1.y*k},c2={x:p2.x+d2.x*k,y:p2.y+d2.y*k};
+  const vx=p2.x-p1.x,vy=p2.y-p1.y;
+  if(L>1&&(d1.x*vx+d1.y*vy<0||d2.x*(-vx)+d2.y*(-vy)<0)){
+    /* клемма «смотрит» в другую сторону — обходим детали дугой */
+    let nx=-vy/L,ny=vx/L;if(ny<0||(ny===0&&nx<0)){nx=-nx;ny=-ny;}
+    const h=Math.min(150,30+L*0.3),kk=Math.max(k,40);
+    c1={x:p1.x+d1.x*kk+nx*h,y:p1.y+d1.y*kk+ny*h};c2={x:p2.x+d2.x*kk+nx*h,y:p2.y+d2.y*kk+ny*h};
+  }
   return 'M'+p1.x+' '+p1.y+' C '+c1.x+' '+c1.y+', '+c2.x+' '+c2.y+', '+p2.x+' '+p2.y;
 }
 function circuitMarkup(cs,ws,sm,mini){
@@ -570,11 +668,13 @@ function circuitMarkup(cs,ws,sm,mini){
   ws.forEach(w=>{
     const A=termPosOf(cs,w.a),B=termPosOf(cs,w.b);
     const d=wireD(A,dirOf(cs,w.a),B,dirOf(cs,w.b));
-    const fd=sm.wireDir[w.id];
-    out+='<g class="wireg'+(S.selWire===w.id&&!mini?' selected':'')+'"'+(mini?'':' data-wire="'+w.id+'"')+'>'+
+    const fd=sm.wireDir[w.id], amp=sm.wireAmp?sm.wireAmp[w.id]||0:0;
+    const dur=Math.max(0.3,Math.min(2.6,0.25/Math.max(0.05,amp))).toFixed(2);
+    const hot=sm.hotWires&&sm.hotWires[w.id];
+    out+='<g class="wireg'+(S.selWire===w.id&&!mini?' selected':'')+(hot?' hot':'')+'"'+(mini?'':' data-wire="'+w.id+'"')+'>'+
       '<path class="whit" d="'+d+'"'+(mini?'':' data-wire="'+w.id+'"')+'/>'+
       '<path class="wpath" d="'+d+'" style="stroke:'+(mini?'#546e7a':w.color)+'"/>'+
-      (fd?'<path class="curr '+(fd>0?'fw':'bw')+'" d="'+d+'"/>':'')+'</g>';
+      (fd?'<path class="curr '+(fd>0?'fw':'bw')+'" d="'+d+'" style="animation-duration:'+dur+'s"/>':'')+'</g>';
   });
   const cnt={};
   ws.forEach(w=>{cnt[w.a.c+':'+w.a.t]=(cnt[w.a.c+':'+w.a.t]||0)+1;cnt[w.b.c+':'+w.b.t]=(cnt[w.b.c+':'+w.b.t]||0)+1;});
@@ -583,7 +683,8 @@ function circuitMarkup(cs,ws,sm,mini){
   }));
   cs.forEach(c=>{
     const st=sm.on[c.id]||{on:false};
-    out+='<g class="comp"'+(mini?'':' data-comp="'+c.id+'"')+' transform="translate('+c.x+','+c.y+') rotate('+(c.rot||0)+')">'+COMP[c.type].draw(c,st,sm)+'</g>';
+    const tip=mini?'':'<title>'+COMP[c.type].name+(st.amp!==undefined&&c.type!=='switch'&&c.type!=='button'?' — ток '+fmtA(st.amp||0):'')+'</title>';
+    out+='<g class="comp"'+(mini?'':' data-comp="'+c.id+'"')+' transform="translate('+c.x+','+c.y+') rotate('+(c.rot||0)+')">'+tip+COMP[c.type].draw(c,st,sm)+'</g>';
   });
   if(!mini){
     cs.forEach(c=>COMP[c.type].terms.forEach((t,i)=>{
@@ -593,7 +694,7 @@ function circuitMarkup(cs,ws,sm,mini){
       if(c.type==='battery'){
         label=i===0?{txt:'−',cls:'neg'}:{txt:'+',cls:'pos'};
         tip=i===0?'Батарейка «−» — сюда ток ВОЗВРАЩАЕТСЯ':'Батарейка «+» — отсюда ток ВЫХОДИТ';
-      }else if(c.type==='led' || c.type==='motor' || c.type==='bell'){
+      }else if(c.type==='led' || c.type==='motor'){
         label=i===0?{txt:'+',cls:'pos'}:{txt:'−',cls:'neg'};
         tip=i===0?COMP[c.type].name+' «+»':COMP[c.type].name+' «−»';
         if (c.type === 'motor') tip += ' (от полярности зависит направление вращения)';
@@ -607,9 +708,20 @@ function circuitMarkup(cs,ws,sm,mini){
   }
   return out;
 }
+function fmtA(a){return (Math.round(a*100)/100).toFixed(2).replace('.',',')+' А';}
 function termPosOf(cs,ref){const c=cs.find(x=>x.id===ref.c);return c?termPos(c,ref.t):{x:0,y:0};}
 function dirOf(cs,ref){const c=cs.find(x=>x.id===ref.c);return c?termDir(c,ref.t):{x:1,y:0};}
 
+const VIEW={w:1000,h:640};
+function fitView(){
+  const st=$('#stage');if(!st)return;
+  const r=st.getBoundingClientRect();if(r.width<10||r.height<10)return;
+  const w=r.width<700?Math.max(420,Math.round(r.width*1.1)):1000;
+  const h=Math.max(480,Math.round(w*r.height/r.width));
+  if(w===VIEW.w&&h===VIEW.h)return;
+  VIEW.w=w;VIEW.h=h;svg.setAttribute('viewBox','0 0 '+w+' '+h);
+  S.components.forEach(c=>{c.x=snap(clamp(c.x,60,w-60));c.y=snap(clamp(c.y,60,h-60));});
+}
 function render(){
   sim=simulate(S.components,S.wires);
   gWires.innerHTML=circuitMarkup(S.components,S.wires,sim,false);
@@ -622,8 +734,18 @@ function render(){
     hint.innerHTML='Свободная игра! Перетаскивай любые детали ←<br>и соединяй <b>кружочки</b> проводами.';
   }else hint.classList.add('hidden');
   updateTools();
+  updateAmmeter();
+  if(LV.sandbox)saveSandbox();
   if(sim.short&&!prevShort){sSpark();toast('🔥 Короткое замыкание! Ток пробежал по проводу насквозь, без деталей, и батарейка перегрелась. Убери лишний провод!');}
   prevShort=sim.short;
+}
+function updateAmmeter(){
+  const box=$('#ammeter');
+  const bat=S.components.find(c=>c.type==='battery');
+  if(!bat||!sim){box.classList.add('hidden');return;}
+  box.classList.remove('hidden');
+  if(sim.short){box.innerHTML='⚡ Батарейка 4,5 В • <b style="color:#ef476f">короткое замыкание!</b>';return;}
+  box.innerHTML='⚡ Батарейка 4,5 В • ток в цепи: <b>'+fmtA(sim.batteryAmp)+'</b>'+(sim.closed?'':' <span style="color:#7d939e">(цепь разомкнута)</span>');
 }
 function requestRender(){if(pendingRender)return;pendingRender=true;requestAnimationFrame(()=>{pendingRender=false;render();});}
 
@@ -631,7 +753,7 @@ function svgPoint(e){
   const pt=svg.createSVGPoint();pt.x=e.clientX;pt.y=e.clientY;
   const m=svg.getScreenCTM();if(!m)return null;
   const p=pt.matrixTransform(m.inverse());
-  return {x:clamp(p.x,40,960),y:clamp(p.y,40,600)};
+  return {x:clamp(p.x,40,VIEW.w-40),y:clamp(p.y,40,VIEW.h-40)};
 }
 function svgToScreen(x,y){
   const pt=svg.createSVGPoint();pt.x=x;pt.y=y;
@@ -773,23 +895,36 @@ const COMPINFO={
  switch:'«Калитка» для тока: щёлк — разомкнута, ещё щёлк — замкнута.',
  button:'Замыкает цепь, пока держишь её нажатой. Как дверной звонок!',
  motor:'Превращает ток во вращение. Поменяешь провода — поменяешь направление!',
- bell:'Звенит, когда по нему бежит ток. Дзынь!',
+ bell:'Звенит, когда по нему бежит ток. Полярность не важна. Дзынь!',
  led:'Яркий индикатор. Светится только при правильной полярности!',
  resistor:'Специально ограничивает ток, чтобы другие детали не перегрелись.'
 };
 const THEORY=[
  {icon:'💧',title:'Что такое ток',
-  html:'<p>Электрический <b>ток</b> — это крошечные заряженные частички, которые бегут по проводам. Их не видно, но они умеют работать: светить, крутить, звенеть!</p>'+
+  html:'<p>Электрический <b>ток</b> — это <b>направленное движение заряженных частичек</b>. В металлических проводах это крошечные <b>электроны</b>. Их не видно, но, двигаясь все вместе в одну сторону, они умеют работать: светить, крутить, звенеть!</p>'+
     '<div class="demo">'+theoryCircuit(LEVELS[0].demo,{color:'#ff5252',r:5,per:4,dur:2.2})+'</div>'+
     '<p>Похоже на воду в трубах: <b>насос</b> (батарейка) гонит воду по круглой трубе и крутит <b>колесо</b> (лампочку):</p>'+
     waterSVG()+
-    '<p>Без насоса вода стоит на месте. Без батарейки ток тоже стоит — значит, ничего не светит и не крутится.</p>'},
+    '<p>Без насоса вода стоит на месте. Без батарейки ток тоже стоит — значит, ничего не светит и не крутится.</p>'+
+    '<div class="factbox">🔬 Силу тока измеряют в <b>амперах (А)</b> прибором <b>амперметром</b>. В игре амперметр всегда показывает ток внизу поля, а если навести мышку на деталь — увидишь ток именно через неё.</div>'},
  {icon:'⚡',title:'Напряжение и Сопротивление',
-  html:'<p><b>Напряжение (Вольты)</b> — это сила, с которой батарейка "толкает" ток.</p>' +
+  html:'<p><b>Напряжение</b> измеряют в <b>вольтах (В)</b> — это то, с какой силой источник «толкает» заряды по цепи. У пальчиковой батарейки 1,5 В, у плоской — 4,5 В (как в игре), а в розетке — целых 220 В, поэтому розетка опасна!</p>' +
        '<div class="demo" style="margin:6px 0;">'+towerSVG()+'</div>' +
        '<p>Похоже на водонапорную башню: чем выше башня, тем сильнее напор воды. Точно так же высоковольтные батарейки толкают ток гораздо сильнее!</p>' +
-       '<p><b>Сопротивление (Омы)</b> — это то, как сильно деталь "мешает" току. Резистор работает как узкая труба: он специально уменьшает поток, чтобы другие детали (например, нежный светодиод) не сгорели от слишком сильного тока.</p>' +
-       '<p>Материалы, которые легко пропускают ток (металлы, вода), называются <b>проводниками</b>. А те, что вообще не пускают ток (пластик, резина, стекло) — <b>диэлектриками</b>.</p>'},
+       '<p><b>Сопротивление</b> измеряют в <b>омах (Ом)</b> — это то, как сильно деталь «мешает» току. Резистор работает как узкая труба: он специально уменьшает поток, чтобы другие детали (например, нежный светодиод) не сгорели от слишком сильного тока.</p>' +
+       '<p>Материалы, которые хорошо пропускают ток (медь, алюминий, железо, графит, солёная вода), называются <b>проводниками</b>. А те, что почти не пускают ток (резина, пластик, стекло, сухое дерево), — <b>изоляторами</b> или <b>диэлектриками</b>. Поэтому медный провод прячут в пластиковую оплётку.</p>'+
+       '<div class="factbox">💧 Чистая дистиллированная вода ток проводит плохо, а вот вода из-под крана и морская — хорошо: в ней растворены соли. Поэтому с водой рядом с электричеством шутить нельзя!</div>'},
+ {icon:'🧮',title:'Закон Ома',
+  html:'<p>Немецкий учёный <b>Георг Ом</b> открыл простое правило, которое связывает ток, напряжение и сопротивление:</p>'+
+    '<div class="ohmres" style="font-size:24px"><b>I = U / R</b></div>'+
+    '<p style="text-align:center;margin-top:0">сила тока = напряжение ÷ сопротивление</p>'+
+    '<p>Больше напряжение — больше ток. Больше сопротивление — меньше ток. Подвигай ползунки и посмотри на лампочку:</p>'+
+    '<div class="ohmbox"><svg id="ohmSvg" viewBox="0 0 340 120"></svg>'+
+    '<div class="ohmrow"><span>🔋 Напряжение U</span><input type="range" id="ohmU" min="1.5" max="9" step="1.5" value="4.5"><b id="ohmUv"></b></div>'+
+    '<div class="ohmrow"><span>〰️ Сопротивление R</span><input type="range" id="ohmR" min="5" max="60" step="5" value="10"><b id="ohmRv"></b></div>'+
+    '<div class="ohmres" id="ohmRes"></div><div class="ohmmsg" id="ohmMsg"></div></div>'+
+    '<p>Наша лампочка любит ток около 0,45 А. Если ток гораздо больше — она <b>перегорит</b>, если слишком маленький — не засветится.</p>',
+  init:initOhm},
  {icon:'🔄',title:'Цепь — это круг',
   html:'<p>Ток бегает только по <b>замкнутому кругу</b> — как по беговой дорожке. Разорвал круг — ток останавливается!</p>'+
     '<div class="demorow">'+
@@ -801,22 +936,25 @@ const THEORY=[
   html:'<p>У батарейки два полюса: <b style="color:#e53935">«+» (плюс)</b> и <b style="color:#1e88e5">«−» (минус)</b>. Ток <b>выходит</b> из «+», пробегает через детали и <b>возвращается</b> в «−». Это называется <b>полярность</b>.</p>'+
     '<div class="demo">'+batterySVG()+'</div>'+
     '<p>Лампочке, выключателю и резистору <b>всё равно</b>, какой стороной их подключить — они работают в любую сторону (для них мы нарисовали значок ↔).</p>'+
-    '<p>Светодиоду <b>строго важно</b>: ток должен входить в его ножку «+». А вот <b>моторчик</b> работает хитрее: если поменять провода местами, он просто закрутится в обратную сторону!</p>'},
+    '<p>Светодиоду <b>строго важно</b>: ток должен входить в его ножку «+». А вот <b>моторчик</b> работает хитрее: если поменять провода местами, он просто закрутится в обратную сторону!</p>'+
+    '<div class="factbox">🤓 <b>Секрет:</b> учёные давным-давно <b>договорились</b>, что ток течёт от «+» к «−». Позже выяснилось, что электроны в проводах бегут наоборот — от «−» к «+»! Но договорённость менять не стали, и все схемы рисуют по-старому.</div>'},
  {icon:'🔗',title:'Соединения',
   html:'<p>Детали можно соединять <b>подряд</b> (последовательно) или <b>веточками</b> (параллельно):</p>'+
     '<div class="demorow">'+
     '<div class="democol"><div class="demo">'+theoryCircuit(LEVELS[2].demo)+'</div><div class="cap">Последовательно: одна цепочка. Убери одну лампу — погаснут обе 🌑</div></div>'+
     '<div class="democol"><div class="demo">'+theoryCircuit(LEVELS[3].demo)+'</div><div class="cap">Параллельно: две веточки. Каждая лампа работает сама 💡💡</div></div>'+
     '</div>'+
+    '<p>При <b>последовательном</b> соединении напряжение батарейки <b>делится</b> между деталями, поэтому две лампочки светят тусклее одной. При <b>параллельном</b> каждая лампочка получает полное напряжение и светит ярко — зато батарейка разряжается быстрее.</p>'+
     '<p>В комнате лампы включены <b>параллельно</b> — поэтому одну можно выключить, а другие продолжают светить. А вот в старых гирляндах лампочки шли <b>подряд</b>: перегорала одна — гасла вся гирлянда!</p>'},
  {icon:'🧰',title:'Детали',
   html:'<p>Все детали игры и их суперспособности:</p><div class="tgrid">'+
-   Object.keys(COMPINFO).map(t=>'<div class="tcard"><svg viewBox="-44 -28 88 56">'+COMP[t].draw({props:{closed:false}},{on:(t==='lamp'||t==='led'||t==='bell')},{})+'</svg><b>'+COMP[t].name+'</b><span>'+COMPINFO[t]+'</span></div>').join('')+'</div>'},
+   Object.keys(COMPINFO).map(t=>'<div class="tcard"><svg viewBox="-44 -28 88 56">'+COMP[t].draw({props:{closed:false}},{on:(t==='lamp'||t==='led'||t==='bell'),level:1},{})+'</svg><b>'+COMP[t].name+'</b><span>'+COMPINFO[t]+'</span></div>').join('')+'</div>'},
  {icon:'🔥',title:'Короткое замыкание',
   html:'<p>Если соединить «+» и «−» батарейки <b>голым проводом без деталей</b> — ток побежит «насквозь», никуда не завернув. Это <b>короткое замыкание</b>:</p>'+
     '<div class="demo">'+shortSVG()+'</div>'+
     '<div class="warnbox">⚡ Батарейка быстро перегревается и может потечь или загореться! В игре она просто «охает» 🔥 — а в жизни так делать нельзя.</div>'+
-    '<p>В настоящих приборах от короткого замыкания защищают <b>предохранители</b> и «пробки» — они сгорают первыми и спасают цепь.</p>'},
+    '<p>Почему так происходит? По закону Ома I = U / R. У провода сопротивление почти ноль, значит ток становится огромным — и всё сильно нагревается.</p>'+
+    '<p>В настоящих приборах от короткого замыкания защищают <b>предохранители</b> и <b>автоматические выключатели</b> в электрощитке — они срабатывают первыми и спасают проводку.</p>'},
  {icon:'🛡',title:'Безопасность',
   html:'<p>Электричество — отличный помощник, но требует уважения! Запомни правила:</p><ul class="safelist">'+
    ['🔌 <b>Розетки — не игрушка.</b> Ничего в них не совай и не трогай мокрыми руками.',
@@ -828,18 +966,78 @@ const THEORY=[
    ].map(s=>'<li>'+s+'</li>').join('')+'</ul>'},
  {icon:'📚',title:'Словарик',
   html:'<dl class="dict">'+
-   [['Ток','поток заряженных частичек в проводе. Его создаёт батарейка.'],
-    ['Напряжение (Вольты)','сила, с которой источник тока "толкает" заряды по цепи.'],
-    ['Сопротивление (Омы)','свойство деталей мешать прохождению тока, снижая его силу.'],
+   [['Ток','направленное движение заряженных частичек. В проводах — электронов.'],
+    ['Сила тока (амперы, А)','сколько заряда пробегает по проводу за секунду. Названа в честь Андре-Мари Ампера.'],
+    ['Напряжение (вольты, В)','сила, с которой источник «толкает» заряды по цепи. Названо в честь Алессандро Вольты — изобретателя первой батарейки.'],
+    ['Сопротивление (омы, Ом)','свойство деталей мешать току. Названо в честь Георга Ома.'],
+    ['Закон Ома','I = U / R: ток растёт с напряжением и уменьшается с сопротивлением.'],
+    ['Амперметр и вольтметр','приборы, которые измеряют силу тока и напряжение.'],
     ['Электрическая цепь','путь по замкнутому кругу, по которому бежит ток.'],
     ['Полярность','наличие плюса и минуса. Если детали "важна полярность", её нельзя подключать задом наперёд.'],
-    ['Проводник','материал, через который ток проходит легко: например, железо или медь.'],
-    ['Изолятор (диэлектрик)','материал, который ток не пропускает: резина. Поэтому провода прячут в оплётку.'],
+    ['Проводник','материал, через который ток проходит легко: медь, алюминий, железо, графит.'],
+    ['Изолятор (диэлектрик)','материал, который почти не пропускает ток: резина, пластик, стекло. Поэтому провода прячут в оплётку.'],
+    ['Светодиод','деталь, которая светится и пропускает ток только в одну сторону — от «+» к «−».'],
     ['Короткое замыкание','опасный путь тока без деталей — «напрямик» от плюса к минусу.'],
     ['Последовательно','детали в одну цепочку подряд: работают вместе или никак.'],
     ['Параллельно','у тока несколько путей-веточек: детали работают независимо.']
    ].map(p=>'<dt>'+p[0]+'</dt><dd>'+p[1]+'</dd>').join('')+'</dl>'},
+ {icon:'✅',title:'Проверь себя',html:'<p>Ответь на вопросы — после каждого ответа будет объяснение.</p><div id="quizBox"></div>',init:initQuiz},
 ];
+/* --- интерактивный закон Ома --- */
+function initOhm(){
+  const u=$('#ohmU'),r=$('#ohmR');if(!u||!r)return;
+  const draw=()=>{
+    const U=+u.value,R=+r.value,I=U/R;
+    const burnt=I>1.0, level=burnt?0:I/0.45;
+    const st={on:!burnt&&level>0.12,level:level};
+    $('#ohmUv').textContent=String(U).replace('.',',')+' В';
+    $('#ohmRv').textContent=R+' Ом';
+    $('#ohmRes').innerHTML='I = '+String(U).replace('.',',')+' / '+R+' = <b>'+(Math.round(I*100)/100).toFixed(2).replace('.',',')+' А</b>';
+    $('#ohmMsg').textContent=burnt?'🔥 Слишком большой ток — лампочка перегорела бы!':
+      !st.on?'🌑 Ток слишком маленький — лампочка не светится.':
+      level<0.75?'🌗 Лампочка светит тускло.':'💡 Лампочка светит ярко!';
+    const lamp=burnt?E('circle',{r:19,fill:'#cfd8dc',stroke:'#37474f','stroke-width':3})+E('text',{y:7,'text-anchor':'middle','font-size':20},'💥'):COMP.lamp.draw({},st,{});
+    const loop='M70 60 V20 H270 V60 M70 60 V100 H270 V60';
+    $('#ohmSvg').innerHTML=E('path',{d:'M70 40 V15 H270 V40 M70 80 V105 H270 V80',fill:'none',stroke:'#90a4ae','stroke-width':5,'stroke-linecap':'round','stroke-linejoin':'round'})+
+      '<g transform="translate(70,60) rotate(-90)">'+COMP.battery.draw({},{on:true},{})+'</g>'+
+      '<g transform="translate(170,15)">'+E('rect',{x:-28,y:-12,width:56,height:24,rx:5,fill:'#fff',stroke:'#fff'})+COMP.resistor.draw()+'</g>'+
+      '<g transform="translate(270,60) rotate(90)">'+lamp+'</g>'+
+      (st.on||burnt?flowDotsPath('M70 15 H270 V105 H70 Z',{color:'#ff5252',r:4,per:4,dur:Math.max(0.6,Math.min(6,1.2/Math.max(I,0.05)))}):'')+
+      E('text',{x:120,y:118,'font-size':11,fill:'#51646e','text-anchor':'middle'},'');
+  };
+  u.oninput=draw;r.oninput=draw;draw();
+}
+/* --- викторина --- */
+const QUIZ=[
+ ['Что нужно, чтобы лампочка загорелась?',['Замкнутая цепь с батарейкой','Один провод от «+»','Новая лампочка'],0,'Ток бежит только по замкнутому кругу: от «+» через лампочку обратно в «−».'],
+ ['Откуда, по договорённости, выходит ток?',['Из «+»','Из «−»','Из лампочки'],0,'Принято считать, что ток выходит из «+» и возвращается в «−».'],
+ ['Две лампочки соединили последовательно и одну выкрутили. Что будет со второй?',['Погаснет','Засветит ярче','Ничего не изменится'],0,'У последовательной цепи одна дорожка: убрал лампочку — круг разорвался.'],
+ ['Как подключены лампы и розетки в квартире?',['Параллельно','Последовательно','Никак не связаны'],0,'Параллельно — поэтому каждый прибор работает сам по себе.'],
+ ['Зачем нужен резистор?',['Ограничивает ток','Создаёт ток','Меняет цвет света'],0,'Резистор мешает току и защищает нежные детали, например светодиод.'],
+ ['Что такое короткое замыкание?',['Ток идёт от «+» к «−» без деталей','Очень короткий провод','Выключенная лампа'],0,'Сопротивление почти ноль, ток огромный — батарейка перегревается.'],
+ ['Какой материал НЕ проводит ток?',['Резина','Медь','Алюминий'],0,'Резина — изолятор, из неё делают оплётку проводов и диэлектрические перчатки.'],
+ ['Сопротивление увеличили, а напряжение не меняли. Ток…',['Уменьшится','Увеличится','Не изменится'],0,'По закону Ома I = U / R: чем больше R, тем меньше ток.'],
+ ['Светодиод подключили наоборот. Что будет?',['Он не засветится','Засветит другим цветом','Засветит ярче'],0,'Светодиод пропускает ток только в одну сторону — от «+» к «−».'],
+];
+function initQuiz(){
+  const box=$('#quizBox');if(!box)return;
+  let score=0,answered=0;
+  box.innerHTML=QUIZ.map((q,i)=>{
+    const order=q[1].map((t,k)=>k).sort(()=>Math.random()-0.5);
+    return '<div class="qitem"><div class="q">'+(i+1)+'. '+q[0]+'</div><div class="qopts">'+
+      order.map(k=>'<button class="qopt" data-q="'+i+'" data-k="'+k+'">'+q[1][k]+'</button>').join('')+
+      '</div><div class="qexp" id="qexp'+i+'"></div></div>';
+  }).join('')+'<div class="qscore" id="qscore"></div>';
+  box.querySelectorAll('.qopt').forEach(b=>b.onclick=()=>{
+    const i=+b.dataset.q,k=+b.dataset.k,q=QUIZ[i];
+    const btns=box.querySelectorAll('.qopt[data-q="'+i+'"]');
+    btns.forEach(x=>{x.disabled=true;if(+x.dataset.k===q[2])x.classList.add('right');});
+    if(k===q[2]){score++;sDing();}else{b.classList.add('wrong');sFail();}
+    answered++;
+    $('#qexp'+i).textContent=(k===q[2]?'✅ Верно! ':'❌ Не совсем. ')+q[3];
+    if(answered===QUIZ.length)$('#qscore').textContent='Результат: '+score+' из '+QUIZ.length+(score===QUIZ.length?' — ты настоящий электрик! ⚡':score>=6?' — отлично!':' — загляни в Азбуку ещё раз 📖');
+  });
+}
 let theoryPage=0;
 function openTheory(i){
   theoryPage=i||0;
@@ -852,6 +1050,8 @@ function openTheory(i){
   $('#tPrev').onclick=()=>openTheory((theoryPage+THEORY.length-1)%THEORY.length);
   $('#tNext').onclick=()=>openTheory((theoryPage+1)%THEORY.length);
   $('#tClose').onclick=closeModal;
+  if(p.init)p.init();
+  $('#modalCard').scrollTop=0;
 }
 
 /* ================= цели уровней ================= */
@@ -899,7 +1099,8 @@ function checkGoal(){
     case 5:{
       const m=cs.find(c=>c.type==='motor');
       if(!m)return{ok:false,msg:'Добавь моторчик из панели слева!'};
-      return (sim.on[m.id]&&sim.on[m.id].on)?{ok:true}:{ok:false,msg:'Моторчик не крутится. Проверь: обе клеммы соединены? Цепь замкнута?'};
+      const smM=simulate(cs,S.wires,closedOpts);
+      return (smM.on[m.id]&&smM.on[m.id].on)?{ok:true}:{ok:false,msg:'Моторчик не крутится. Проверь: обе клеммы соединены? Цепь замкнута?'};
     }
     case 6:{
       if(!cs.some(c=>c.type==='button'))return{ok:false,msg:'Добавь кнопку! Возьми её в панели слева.'};
@@ -912,15 +1113,20 @@ function checkGoal(){
     case 7:{
       const led=cs.find(c=>c.type==='led');
       if(!led)return{ok:false,msg:'Добавь светодиод из панели слева!'};
-      if(sim.on[led.id]&&sim.on[led.id].on)return{ok:true};
-      if(sim.on[led.id]&&sim.on[led.id].reverse)
+      const smL=simulate(cs,S.wires,closedOpts);
+      if(smL.on[led.id]&&smL.on[led.id].on)return{ok:true};
+      if(smL.on[led.id]&&smL.on[led.id].reverse)
         return{ok:false,msg:'Светодиод подключён наоборот! Ток должен входить через его ножку «+». Поверни светодиод кнопкой ⟳ или поменяй провода.'};
       return{ok:false,msg:'Светодиод не светится — проверь, замкнута ли цепь.'};
     }
     case 8:{
       const sm=simulate(cs,S.wires,closedOpts);
       if(!lampsAllOn(sm,cs))return{ok:false,msg:'Лампочка не светится — проверь цепь.'};
-      if(!sm.dim)return{ok:false,msg:'Резистор не в цепи с лампочкой! Поставь его прямо в цепочку: «+» → резистор → лампочка → «−».'};
+      const rs=cs.filter(c=>c.type==='resistor');
+      if(!rs.length)return{ok:false,msg:'Добавь резистор из панели слева!'};
+      if(!rs.some(r=>sm.on[r.id]&&sm.on[r.id].on))return{ok:false,msg:'Через резистор не идёт ток. Поставь его прямо в цепочку: «+» → резистор → лампочка → «−».'};
+      const smNoR=simulate(cs,S.wires,Object.assign({},closedOpts,{ignore:new Set(rs.map(r=>r.id))}));
+      if(lampsAllOn(smNoR,cs))return{ok:false,msg:'Резистор стоит отдельной веточкой, и лампочка горит в полную силу. Поставь резистор В цепочку с лампочкой, а не рядом!'};
       return{ok:true};}
   }
   return{ok:true};
@@ -983,8 +1189,10 @@ function showIntro(n){
 }
 function startLevel(n){
   LV=LEVELS[n-1];LV._fails=0;
-  S.components=[];S.wires=[];S.sel=null;S.selWire=null;
+  S.components=[];S.wires=[];S.sel=null;S.selWire=null;undoStack=[];prevShort=false;
+  if(placing&&placing.ghost)placing.ghost.remove();
   armed=false;placing=null;drag=null;
+  if(LV.sandbox)loadSandbox();
   document.querySelectorAll('.pal').forEach(x=>x.classList.remove('armed'));
   $('#wireTip').classList.remove('show');
   $('#menu').classList.add('hidden');$('#game').classList.remove('hidden');
@@ -992,6 +1200,7 @@ function startLevel(n){
   $('#goalcard .goaltext').textContent=LV.goal;
   $('#btnCheck').classList.toggle('hidden',!!LV.sandbox);
   buildPalette();
+  fitView();
   render();
 }
 function buildPalette(){
@@ -1041,13 +1250,12 @@ $('#palette').addEventListener('pointerdown',e=>{
   g.innerHTML='<svg viewBox="-44 -28 88 56">'+COMP[type].draw({props:{}},{on:false},{})+'</svg>';
   g.style.left=e.clientX+'px';g.style.top=e.clientY+'px';
   document.body.appendChild(g);
-  placing={type,ghost:g,moved:false,src:it};
+  placing={type,ghost:g,moved:false,src:it,sx:e.clientX,sy:e.clientY};
 });
 function dist2(a,b,c,d){return Math.hypot(a-c,b-d);}
 window.addEventListener('pointermove',e=>{
   if(placing){
-    if(placing.sx===undefined){placing.sx=e.clientX;placing.sy=e.clientY;}
-    placing.moved=dist2(e.clientX,e.clientY,placing.sx,placing.sy)>8;
+    if(dist2(e.clientX,e.clientY,placing.sx,placing.sy)>8)placing.moved=true;
     placing.ghost.style.left=e.clientX+'px';placing.ghost.style.top=e.clientY+'px';
   }
   if(drag)dragMove(e);
@@ -1091,8 +1299,8 @@ svg.addEventListener('pointerdown',e=>{
   if(cg){
     const c=compById(+cg.dataset.comp);if(!c)return;
     S.sel=c.id;S.selWire=null;audio();
-    if(c.type==='button'){c.props.pressed=true;drag={mode:'press',id:c.id};render();return;}
-    drag={mode:'comp',id:c.id,dx:p.x-c.x,dy:p.y-c.y,sx:p.x,sy:p.y,moved:false};
+    if(c.type==='button')c.props.pressed=true;
+    drag={mode:'comp',before:snapshot(),id:c.id,dx:p.x-c.x,dy:p.y-c.y,sx:p.x,sy:p.y,ox:c.x,oy:c.y,moved:false};
     render();return;
   }
   if(wg){
@@ -1105,8 +1313,8 @@ function dragMove(e){
   const p=svgPoint(e);if(!p)return;
   if(drag.mode==='comp'){
     const c=compById(drag.id);if(!c)return;
-    if(dist2(p.x,p.y,drag.sx,drag.sy)>6)drag.moved=true;
-    if(drag.moved){c.x=snap(clamp(p.x-drag.dx,60,940));c.y=snap(clamp(p.y-drag.dy,60,580));requestRender();}
+    if(!drag.moved&&dist2(p.x,p.y,drag.sx,drag.sy)>6){drag.moved=true;if(c.type==='button')c.props.pressed=false;}
+    if(drag.moved){c.x=snap(clamp(p.x-drag.dx,60,VIEW.w-60));c.y=snap(clamp(p.y-drag.dy,60,VIEW.h-60));requestRender();}
   }else if(drag.mode==='wire'){
     drag.moved=true;
     const c=compById(drag.from.c);
@@ -1122,8 +1330,10 @@ function dragUp(e){
   if(drag.mode==='comp'){
     const c=compById(drag.id);
     if(c&&!drag.moved&&c.type==='switch'){
-      c.props.closed=!c.props.closed;sClick();
+      pushUndo();c.props.closed=!c.props.closed;sClick();
     }
+    if(c&&c.type==='button')c.props.pressed=false;
+    if(c&&drag.moved&&(c.x!==drag.ox||c.y!==drag.oy))pushUndoState(drag.before);
   }else if(drag.mode==='wire'){
     svg.classList.remove('wiring');gTemp.innerHTML='';
     const el=document.elementFromPoint(e.clientX,e.clientY);
@@ -1136,25 +1346,26 @@ function dragUp(e){
           (w.a.c===from.c&&w.a.t===from.t&&w.b.c===to.c&&w.b.t===to.t)||
           (w.b.c===from.c&&w.b.t===from.t&&w.a.c===to.c&&w.a.t===to.t));
         if(!dup){
+          pushUndo();
           S.wires.push({id:nid(),color:WIRE_COLORS[S.wires.length%WIRE_COLORS.length],a:from,b:to});
           sPop();
         }
       }
     }
-  }else if(drag.mode==='press'){
-    const c=compById(drag.id);if(c)c.props.pressed=false;
   }
   drag=null;render();
 }
 function placeAt(type,x,y){
   if(type==='battery'&&S.components.some(c=>c.type==='battery')){toast('Пока хватит одной батарейки 😊');return;}
-  const c={id:nid(),type,x:snap(clamp(x,60,940)),y:snap(clamp(y,60,580)),rot:0,
+  pushUndo();
+  const c={id:nid(),type,x:snap(clamp(x,60,VIEW.w-60)),y:snap(clamp(y,60,VIEW.h-60)),rot:0,
     props:{closed:false,pressed:false}};
   S.components.push(c);S.sel=c.id;S.selWire=null;
   $('#toolRot').style.display='';
   sPop();render();
 }
 function deleteSel(){
+  if(S.sel!==null||S.selWire!==null)pushUndo();
   if(S.sel!==null){
     S.components=S.components.filter(c=>c.id!==S.sel);
     S.wires=S.wires.filter(w=>w.a.c!==S.sel&&w.b.c!==S.sel);
@@ -1167,14 +1378,42 @@ function deleteSel(){
 function rotateSel(){
   if(S.sel===null)return;
   const c=compById(S.sel);if(!c)return;
-  c.rot=((c.rot||0)+90)%360;sClick();render();
+  pushUndo();c.rot=((c.rot||0)+90)%360;sClick();render();
+}
+/* --- отмена действий --- */
+let undoStack=[];
+function snapshot(){return JSON.stringify({c:S.components,w:S.wires});}
+function pushUndoState(st){undoStack.push(st);if(undoStack.length>60)undoStack.shift();}
+function pushUndo(){pushUndoState(snapshot());}
+function undo(){
+  if(!undoStack.length){toast('Отменять пока нечего');return;}
+  const st=JSON.parse(undoStack.pop());
+  S.components=st.c;S.wires=st.w;S.sel=null;S.selWire=null;
+  S.components.forEach(c=>{if(c.props)c.props.pressed=false;});
+  sClick();render();
+}
+$('#btnUndo').onclick=undo;
+/* --- песочница сохраняется сама --- */
+function saveSandbox(){try{localStorage.setItem('ye_sandbox',JSON.stringify({c:S.components,w:S.wires}));}catch(e){}}
+function loadSandbox(){
+  try{const st=JSON.parse(localStorage.getItem('ye_sandbox')||'null');
+    if(st&&Array.isArray(st.c)&&Array.isArray(st.w)){
+      S.components=st.c.filter(c=>COMP[c.type]);
+      const ids=new Set(S.components.map(c=>c.id));
+      S.wires=st.w.filter(w=>ids.has(w.a.c)&&ids.has(w.b.c));
+      _nid=Math.max(_nid,...S.components.map(c=>c.id+1),...S.wires.map(w=>w.id+1));
+    }}catch(e){}
 }
 $('#toolDel').onclick=deleteSel;
 $('#toolRot').onclick=rotateSel;
 window.addEventListener('keydown',e=>{
-  if(e.key==='Delete'||e.key==='Backspace'){if(!$('#modal').classList.contains('hidden'))return;deleteSel();}
-  if(e.key==='r'||e.key==='R'||e.key==='к'||e.key==='К')rotateSel();
-  if(e.key==='Escape')closeModal();
+  if(e.key==='Escape'){closeModal();return;}
+  const modalOpen=!$('#modal').classList.contains('hidden');
+  if(modalOpen||$('#game').classList.contains('hidden'))return;
+  if(e.target&&(e.target.tagName==='INPUT'))return;
+  if((e.ctrlKey||e.metaKey)&&(e.key==='z'||e.key==='Z'||e.key==='я'||e.key==='Я')){e.preventDefault();undo();return;}
+  if(e.key==='Delete'||e.key==='Backspace'){e.preventDefault();deleteSel();}
+  if(!e.ctrlKey&&!e.metaKey&&(e.key==='r'||e.key==='R'||e.key==='к'||e.key==='К'))rotateSel();
 });
 
 /* --- верхняя панель --- */
@@ -1201,13 +1440,15 @@ $('#btnHowto').onclick=()=>{
     '1️⃣ <b>Перетащи</b> деталь из левой панели на поле (или кликни по детали, а потом по полю).<br>'+
     '2️⃣ <b>Соедини детали:</b> потяни мышкой от одного кружочка-клеммы к другому — получится провод.<br>'+
     '3️⃣ <b>Кликни по выключателю</b>, чтобы включить ток. Кнопку — нажми и держи!<br>'+
-    '4️⃣ Выбери деталь — и появятся кнопки <b>⟳ повернуть</b> и <b>🗑 удалить</b>.<br>'+
+    '4️⃣ Выбери деталь — и появятся кнопки <b>⟳ повернуть</b> и <b>🗑 удалить</b>. Ошибся — жми <b>↶</b> (или Ctrl+Z).<br>'+
+    '💡 Наведи мышку на деталь — увидишь, какой через неё идёт ток. Внизу поля — общий ток в цепи.<br>'+
     '5️⃣ Когда всё заработает — жми <b>✅ Проверить</b> и получай звёзды!<br>'+
     '6️⃣ Хочешь понять, как всё это работает по-настоящему? Открой <b>📖 Азбуку электрика</b> — там теория с анимациями!</p></div>'+
     '<div class="btnrow"><button class="btn green" id="mOk">Понятно!</button></div>');
   $('#mOk').onclick=closeModal;
 };
 $('#btnReset').onclick=()=>{
+  if(!confirm('Сбросить все звёзды и открытые уровни?'))return;
   progress={unlocked:1,stars:{}};saveProgress();buildMenu();
   toast('Прогресс сброшен — начинаем заново! 🚀');
 };
@@ -1218,7 +1459,12 @@ setInterval(()=>{
   if(S.components.some(c=>c.type==='bell'&&sim.on[c.id]&&sim.on[c.id].on))sDing();
 },780);
 
-window.addEventListener('resize',updateTools);
+window.addEventListener('resize',()=>{if(!$('#game').classList.contains('hidden')){fitView();render();}});
+window.addEventListener('pointercancel',()=>{
+  if(placing){placing.ghost.remove();placing=null;}
+  if(drag){$('#wireTip').classList.remove('show');svg.classList.remove('wiring');gTemp.innerHTML='';
+    const c=drag.id!=null&&compById(drag.id);if(c&&c.type==='button')c.props.pressed=false;drag=null;render();}
+});
 
 /* ================= старт ================= */
 buildMenu();
